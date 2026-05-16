@@ -26,7 +26,7 @@ const helpItems = [
     <header class="help-header">
       <div class="help-brand">
         <div class="brand-icon">
-          <img :src="logoUrl" alt="豆奶 Logo" class="brand-logo" />
+          <img :src="logoUrl" alt="知语 Logo" class="brand-logo" />
         </div>
         <div>
           <p class="brand-label">支持中心</p>

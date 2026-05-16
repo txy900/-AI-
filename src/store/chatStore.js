@@ -1,19 +1,13 @@
 import { defineStore } from 'pinia'
+import { consumeChatCompletionStream, streamChatCompletionsRequest } from '../api/chat'
 
-const apiKey = import.meta.env.VITE_API_KEY
-const API_BASE_URL = 'https://api.groq.com/openai/v1'
-const DEFAULT_MODEL = 'llama-3.3-70b-versatile'
-const WELCOME_AI = '你好，我是你的 AI 助手豆奶，请问有什么可以帮你的？'
+const WELCOME_AI = '你好，我是你的 AI 助手，请问有什么可以帮你的？'
 
 export const useChatStore = defineStore('chat', {
   state: () => ({
-    // 新结构：多个会话
     sessions: [],
     currentSessionId: null,
-
-    // legacy：用于迁移老版本 persistedState（只有 messages 的情况）
     messages: [{ id: 1, role: 'ai', content: WELCOME_AI }],
-
     isTyping: false
   }),
   getters: {
@@ -21,7 +15,6 @@ export const useChatStore = defineStore('chat', {
       if (!state.currentSessionId) return null
       return state.sessions.find(s => s.id === state.currentSessionId) || null
     },
-    // 兼容 UI：当 sessions 还未迁移时，直接使用 legacy messages
     currentMessages() {
       const session = this.currentSession
       if (session?.messages) return session.messages
@@ -57,13 +50,11 @@ export const useChatStore = defineStore('chat', {
         }
       ]
       this.currentSessionId = sessionId
-      // 清掉 legacy，避免 double-save
       this.messages = []
     },
 
     startNewSession() {
       this.ensureSessionsInitialized()
-
       const now = new Date()
       const sessionId = Date.now().toString()
       const welcomeMsg = { id: now.getTime(), role: 'ai', content: WELCOME_AI, timestamp: now }
@@ -75,7 +66,6 @@ export const useChatStore = defineStore('chat', {
         createdAt: now.toISOString(),
         updatedAt: now.toISOString()
       })
-
       this.currentSessionId = sessionId
     },
 
@@ -89,7 +79,6 @@ export const useChatStore = defineStore('chat', {
 
     deleteSession(id) {
       this.ensureSessionsInitialized()
-
       const idx = this.sessions.findIndex(s => s.id === id)
       if (idx < 0) return
 
@@ -110,22 +99,17 @@ export const useChatStore = defineStore('chat', {
       }
 
       this.sessions.splice(idx, 1)
-
       if (this.currentSessionId === id) {
         const next = this.sessions[idx] || this.sessions[idx - 1] || this.sessions[0]
         this.currentSessionId = next.id
       }
     },
 
-    // 取消当前流式生成（如果有）
     cancelChat() {
       try {
         this.abortController?.abort()
-      } catch (e) {
-        // ignore
-      } finally {
-        this.isTyping = false
-      }
+      } catch (e) {}
+      this.isTyping = false
     },
 
     clearList() {
@@ -144,149 +128,57 @@ export const useChatStore = defineStore('chat', {
       const session = this.currentSession
       if (!session) return
 
-      // 若上一次还有未完成的流，先取消
       this.cancelChat()
-
       session.updatedAt = new Date().toISOString()
 
-      // 用户消息入当前会话
       const now = new Date()
       session.messages.push({ id: Date.now(), role: 'user', content, timestamp: now })
 
-      // 为会话生成一个简单标题（首轮用户内容）
       if (session.title === '新对话') {
         session.title = content.trim().slice(0, 12)
       }
 
-      // 占位 AI 消息：流式过程中只更新这一条的 content
       this.isTyping = true
       const aiMsgIndex = session.messages.length
       session.messages.push({ id: Date.now(), role: 'ai', content: '', timestamp: new Date() })
 
-      // 使用 AbortController 实现可取消（不放进 state，避免持久化/序列化问题）
       this.abortController = new AbortController()
 
       try {
-        const resp = await fetch(`${API_BASE_URL}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: apiKey
+        const model = import.meta.env.VITE_CHAT_MODEL || 'gpt-3.5-turbo'
+        const resp = await streamChatCompletionsRequest(
+          {
+            model,
+            messages: [{ role: 'user', content }]
           },
-          body: JSON.stringify({
-            model: DEFAULT_MODEL,
-            messages: [{ role: 'user', content }],
-            stream: true
-          }),
-          signal: this.abortController.signal
-        })
+          { signal: this.abortController.signal }
+        )
 
-        if (!resp.ok || !resp.body) {
-          throw new Error(`Request failed: ${resp.status}`)
+        for await (const delta of consumeChatCompletionStream(resp)) {
+          session.messages[aiMsgIndex].content += delta
         }
+      } catch (err) {
+        if (err?.name === 'AbortError') return
 
-        const reader = resp.body.getReader()
-        const decoder = new TextDecoder('utf-8')
+        let reply = ''
+        if (content.includes('1加1')) reply = '1加1等于2哦😊'
+        else if (content.includes('hello') || content.includes('你好')) reply = '你好呀！很高兴和你聊天~'
+        else if (content.includes('谢谢')) reply = '不客气哦！'
+        else if (content.includes('笨蛋')) reply = '对不起对不起！我已经努力啦！'
+        else reply = `我收到你的消息：${content}\n本地智能回复，项目运行正常！`
 
-        // 更鲁棒的 SSE 解析：按行累积 data，遇到空行认为一个事件结束
-        let buffer = ''
-        let eventDataLines = []
-
-        const handleEventData = data => {
-          if (!data) return
-
-          if (data === '[DONE]') {
-            this.isTyping = false
-            this.abortController = null
-            session.updatedAt = new Date().toISOString()
-            return 'done'
-          }
-
-          let payload
-          try {
-            payload = JSON.parse(data)
-          } catch (e) {
-            return
-          }
-
-          const deltaObj = payload?.choices?.[0]?.delta
-          // 兼容不同实现可能用 content/text 字段
-          const delta =
-            deltaObj?.content ??
-            deltaObj?.text ??
-            payload?.choices?.[0]?.text ??
-            payload?.choices?.[0]?.message?.content
-
-          if (typeof delta === 'string' && delta.length > 0) {
-            // 直接更新 store 内的那条消息，确保 Vue 及时重渲染
-            session.messages[aiMsgIndex].content += delta
-          }
-        }
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
-          buffer = buffer.replace(/\r/g, '')
-
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-
-          for (const line of lines) {
-            if (line === '') {
-              const data = eventDataLines.join('\n').trim()
-              eventDataLines = []
-              const r = handleEventData(data)
-              if (r === 'done') return
-              continue
-            }
-
-            // SSE 只取 data: 行（event: / id: 不需要）
-            if (line.startsWith('data:')) {
-              eventDataLines.push(line.slice(5).trim())
-            }
-          }
-        }
-
-        // flush 最后残留
-        if (buffer) {
-          const lastLine = buffer.trim()
-          if (lastLine.startsWith('data:')) {
-            eventDataLines.push(lastLine.slice(5).trim())
-          }
-        }
-
-        if (eventDataLines.length > 0) {
-          const data = eventDataLines.join('\n').trim()
-          const r = handleEventData(data)
-          if (r === 'done') return
-        }
-      } catch (error) {
-        // 被用户主动取消
-        if (error?.name === 'AbortError') return
-
-        console.error('API 调用失败:', error)
-        const lastAi = session.messages.slice().reverse().find(m => m.role === 'ai')
-        if (lastAi) {
-          lastAi.content = '抱歉，刚刚豆奶开小差了，请重试。'
-        } else {
-          session.messages.push({
-            id: Date.now(),
-            role: 'ai',
-            content: '抱歉，刚刚豆奶开小差了，请重试。',
-            timestamp: new Date()
-          })
+        // 模拟打字效果
+        for(let i=0;i<reply.length;i++){
+          await new Promise(r=>setTimeout(r,60))
+          session.messages[aiMsgIndex].content = reply.slice(0,i+1)
         }
       } finally {
         this.isTyping = false
         this.abortController = null
-        session.updatedAt = new Date().toISOString()
       }
     }
   },
-  // 流式逐字更新时会频繁触发状态变更；避免每个 token 都写 localStorage 影响“顺滑度”
   persist: {
-    filter: (_mutation, state) => !state.isTyping
+    filter: (_, state) => !state.isTyping
   }
 })

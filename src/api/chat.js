@@ -1,68 +1,81 @@
-// store/chatStore.js
-import { defineStore } from 'pinia'
 import axios from 'axios'
-const apiUrl = import.meta.env.VITE_API_URL
-const apiKey = import.meta.env.VITE_API_KEY
 
-const request = axios.create({
-  // Groq 的官方 API 基础地址
-  baseURL: apiUrl,
-  headers: {
-    'Content-Type': 'application/json',
-    // ⚠️ 记得换成你真正的 API Key
-    'Authorization': apiKey
+function normalizeBaseUrl(url) {
+  return String(url || '').replace(/\/+$/, '')
+}
+
+function chatCompletionsUrl() {
+  const base = normalizeBaseUrl(import.meta.env.VITE_GROQ_BASE_URL)
+  if (!base) {
+    throw new Error('VITE_GROQ_BASE_URL is not set')
   }
+  return `${base}/chat/completions`
+}
+
+function streamRequestHeaders() {
+  return {
+    'Content-Type': 'application/json'
+  }
+}
+
+const instance = axios.create({
+  baseURL: import.meta.env.VITE_GROQ_BASE_URL,
+  timeout: 15000
 })
 
-export const useChatStore = defineStore('chat', {
-  state: () => ({
-    list: [], // 聊天记录
-    loading:false //观察是否加载
-  }),
-  actions: {
-    addMessage(msg) {
-      this.list.push({
-        id:Date.now(),
-        timestamp:new Date(),
-        ...msg
-      })
-    },
-    async sendChatMessage(content){
-      if(!content) return
+instance.interceptors.response.use((res) => res, (err) => Promise.reject(err))
 
-      this.addMessage({role:'user',content})
-      this.loading=true //加载
+/**
+ * OpenAI 兼容流式聊天：浏览器只请求 VITE_GROQ_BASE_URL（开发时为同源 /llm-proxy），鉴权由 Express 代理注入。
+ */
+export function streamChatCompletionsRequest(body, { signal } = {}) {
+  return fetch(chatCompletionsUrl(), {
+    method: 'POST',
+    headers: streamRequestHeaders(),
+    body: JSON.stringify({ ...body, stream: true }),
+    signal
+  })
+}
 
-      try{
-        //调用接口
-        const res =await request.post('/chat/completions',{
-          model: 'llama-3.3-70b-versatile',
-          messages:[
-            { role:'user',
-              content:content}
-          ]
-        })
-        const aiReply=res.data.choices[0].message.content
+/**
+ * 解析 SSE data: 行，产出增量文本片段。
+ */
+export async function* consumeChatCompletionStream(response) {
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`)
+  }
+  if (!response.body) {
+    throw new Error('No response body')
+  }
 
-        this.addMessage({
-          role:'ai',
-          content: aiReply
-        })
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
 
-      }catch(error){
-        console.error('聊天接口报错了',error);
-        this.addMessage({
-          role:'ai',
-          content:'抱歉，现在网络出现问题，请稍后再试。'
-        })
-      }finally{
-        //关闭加载动画
-        this.loading=false
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (data === '[DONE]') continue
+      try {
+        const json = JSON.parse(data)
+        const txt = json.choices?.[0]?.delta?.content || ''
+        if (txt) yield txt
+      } catch {
+        // ignore partial JSON lines
       }
-    },
-    clearList() {
-      this.list = []
     }
-  },
-  persist: true // 持久化
-})
+  }
+}
+
+export const chat = async (data) => {
+  return await instance.post('/chat/completions', data)
+}
+
+export default instance

@@ -36,10 +36,10 @@ const removeChat = id => {
   <aside class="chat-sidebar">
     <div class="brand-row">
       <div class="brand-badge">
-        <img :src="logoUrl" alt="豆奶 AI logo" class="brand-logo" />
+        <img :src="logoUrl" alt="知语 AI logo" class="brand-logo" />
       </div>
       <div>
-        <p class="brand-name">豆奶 AI</p>
+        <p class="brand-name">知语 AI</p>
       </div>
     </div>
 
@@ -80,7 +80,7 @@ const removeChat = id => {
     </div>
 
     <div class="sidebar-footer">
-      <RouterLink class="sidebar-footer-btn" to="/about">关于豆奶</RouterLink>
+      <RouterLink class="sidebar-footer-btn" to="/about">关于知语</RouterLink>
       <RouterLink class="sidebar-footer-btn" to="/help">帮助</RouterLink>
     </div>
   </aside>

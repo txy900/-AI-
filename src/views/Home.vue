@@ -29,7 +29,7 @@ const handleClear = () => {
         <button class="action-item icon-btn" type="button">⌕</button>
         <nav class="header-nav">
           <RouterLink class="action-item" to="/help">帮助</RouterLink>
-          <RouterLink class="action-item" to="/about">关于豆奶</RouterLink>
+          <RouterLink class="action-item" to="/about">关于知语</RouterLink>
         </nav>
         <button class="action-item clear-btn" @click="handleClear">↺ 清空聊天</button>
       </div>

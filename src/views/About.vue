@@ -26,10 +26,10 @@ const highlights = [
     <header class="about-header">
       <div class="brand">
         <div class="brand-icon">
-          <img :src="logoUrl" alt="豆奶 Logo" class="brand-logo" />
+          <img :src="logoUrl" alt="知语 Logo" class="brand-logo" />
         </div>
         <div>
-          <p class="brand-label">关于豆奶</p>
+          <p class="brand-label">关于知语</p>
           <h1 class="brand-title">专注简洁交互的轻量化对话应用</h1>
         </div>
       </div>
@@ -46,7 +46,7 @@ const highlights = [
           专注简洁交互的 <span>轻量化对话应用</span>
         </h2>
         <p class="hero-text">
-          豆奶（Dounai）是基于 Vue 开发的实验性项目。它剥离复杂 UI 堆砌，旨在提供直观、顺手且响应及时的 AI 对话体验。
+          知语（Dounai）是基于 Vue 开发的实验性项目。它剥离复杂 UI 堆砌，旨在提供直观、顺手且响应及时的 AI 对话体验。
         </p>
       </section>
 

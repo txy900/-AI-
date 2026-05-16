@@ -7,7 +7,7 @@ defineProps({
 
 <template>
     <div class="ai-reply-container">
-        <div>豆奶</div>
+        <div>知语</div>
         <div class="content">
             <p>{{ content }}</p>
         </div>

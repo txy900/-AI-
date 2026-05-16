@@ -42,7 +42,7 @@ watch(lastContent, () => scheduleScroll(), { immediate: true })
       :key="msg.id" 
       :class="['message-row',msg.role==='user'?'right':'left']">
       <div v-if="msg.role === 'ai'" class="message-avatar">
-        <img :src="logoUrl" alt="豆奶 AI logo" class="message-avatar-logo" />
+        <img :src="logoUrl" alt="知语 AI logo" class="message-avatar-logo" />
       </div>
       <div class="message-body">
         <div class="content">
